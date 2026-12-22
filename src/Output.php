@@ -93,7 +93,7 @@ final readonly class Output
      * @param  list<string>             $headers Header of each column
      * @param  list<list<string|Text>>  $rows    Rows, each with one cell per header
      * @return void
-     * @throws InvalidArgumentException If there is no header, the rows are not a list, or a row is not a list with one cell per header
+     * @throws InvalidArgumentException If there is no header, the headers or the rows are not a list, or a row is not a list with one cell per header
      * @throws RuntimeException         If PCRE fails on a cell
      * @throws TypeError                If the stream has been closed, or a header or a cell is of another type
      * @throws WriteException           If the stream does not take the table
@@ -146,7 +146,7 @@ final readonly class Output
      * @param  array<array-key, string>                        $headers Header of each column
      * @param  array<array-key, array<array-key, string|Text>> $rows    Rows of the table
      * @return void
-     * @throws InvalidArgumentException                        If there is no header, the rows are not a list, or a row is not a list with one cell per header
+     * @throws InvalidArgumentException                        If there is no header, the headers or the rows are not a list, or a row is not a list with one cell per header
      */
     private static function requireSameColumns(array $headers, array $rows): void
     {

@@ -9,24 +9,27 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RequiresOperatingSystemFamily;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Sloop\Terminal\StreamWriter;
-use Sloop\Terminal\Tests\Fixtures\FailingStream;
+use Sloop\Terminal\Tests\Fixtures\ScriptedStream;
 use Sloop\Terminal\Tests\Fixtures\ShortWriteStream;
+use Sloop\Terminal\Tests\Fixtures\ShutSocket;
 use Sloop\Terminal\WriteException;
 
 final class StreamWriterTest extends TestCase
 {
     protected function setUp(): void
     {
-        stream_wrapper_register('failing', FailingStream::class);
+        stream_wrapper_register('scripted', ScriptedStream::class);
         stream_wrapper_register('short', ShortWriteStream::class);
         ShortWriteStream::$written = '';
+        ScriptedStream::$error     = '';
         ShortWriteStream::$copy    = null;
     }
 
     protected function tearDown(): void
     {
-        stream_wrapper_unregister('failing');
+        stream_wrapper_unregister('scripted');
         stream_wrapper_unregister('short');
     }
 
@@ -72,59 +75,120 @@ final class StreamWriterTest extends TestCase
     }
 
     #[RequiresPhpExtension('pcntl')]
-    #[DataProvider('blockingModes')]
-    public function testKeepsWritingWhenSignalsArrive(bool $blocking): void
+    #[DataProvider('streamsThatASignalInterrupts')]
+    public function testKeepsWritingWhenSignalsArrive(string $kind, bool $blocking): void
     {
-        $process = proc_open(
-            [PHP_BINARY, '-r', 'sleep(3); echo strlen(stream_get_contents(STDIN));'],
-            [0 => ['pipe', 'r'], 1 => ['pipe', 'w']],
+        // Without a limit, PHP leaves the waiting to the system call, which the signal ends.
+        $timeout = ini_set('default_socket_timeout', '-1');
+        $reader  = proc_open(
+            [PHP_BINARY, '-r', 'sleep(1); echo strlen(stream_get_contents(STDIN));'],
+            [0 => [$kind, 'r'], 1 => ['pipe', 'w']],
             $pipes,
         );
-        self::assertNotFalse($process);
+        ini_set('default_socket_timeout', (string) $timeout);
+        self::assertNotFalse($reader);
         stream_set_blocking($pipes[0], $blocking);
         $signals = new ArrayObject();
         pcntl_async_signals(true);
-        pcntl_signal(SIGALRM, static function () use ($signals): void {
-            $signals->append(SIGALRM);
-            if (\count($signals) < 2) {
-                pcntl_alarm(1);
-            }
-        });
-        pcntl_alarm(1);
+        pcntl_signal(SIGUSR1, static function () use ($signals): void {
+            $signals->append(SIGUSR1);
+        }, false);
+        // Three: the first can end the write and the second the wait, and the third comes after both.
+        $sender = proc_open(['sh', '-c', 'for i in 1 2 3; do sleep 0.2; kill -USR1 ' . getmypid() . '; done'], [], $none);
+        self::assertNotFalse($sender);
 
-        StreamWriter::write($pipes[0], str_repeat('x', 1_000_000));
-        pcntl_signal(SIGALRM, SIG_DFL);
+        try {
+            StreamWriter::write($pipes[0], str_repeat('x', 1_000_000));
+        } finally {
+            proc_close($sender);
+            pcntl_signal(SIGUSR1, SIG_DFL);
+        }
         fclose($pipes[0]);
 
         $this->assertSame('1000000', stream_get_contents($pipes[1]));
-        $this->assertCount(2, $signals);
-        proc_close($process);
+        $this->assertCount(3, $signals);
+        proc_close($reader);
     }
 
     /**
-     * @return array<string, array{bool}>
+     * @return array<string, array{string, bool}>
      */
-    public static function blockingModes(): array
+    public static function streamsThatASignalInterrupts(): array
     {
-        return ['blocking' => [true], 'non-blocking' => [false]];
+        return [
+            'pipe'                => ['pipe', true],
+            'non-blocking pipe'   => ['pipe', false],
+            'socket'              => ['socket', true],
+            'non-blocking socket' => ['socket', false],
+        ];
     }
 
     public function testTellsAnInterruptedWaitFromAFailure(): void
     {
-        $this->assertTrue(StreamWriter::handleError('stream_select(): Unable to select [4]: Interrupted system call (max_fd=5)'));
+        $this->assertTrue(StreamWriter::isReady(1, null));
+        $this->assertFalse(StreamWriter::isReady(false, 'stream_select(): Unable to select [4]: Interrupted system call (max_fd=5)'));
 
         $this->expectExceptionObject(new WriteException('Could not write to the output: stream_select(): Unable to select [9]: Bad file descriptor (max_fd=5)'));
-        StreamWriter::handleError('stream_select(): Unable to select [9]: Bad file descriptor (max_fd=5)');
+        StreamWriter::isReady(false, 'stream_select(): Unable to select [9]: Bad file descriptor (max_fd=5)');
     }
 
-    #[RequiresOperatingSystemFamily('Linux')]
+    public function testFailsWhenTheWaitFailsWithoutSayingWhy(): void
+    {
+        $this->expectExceptionObject(new WriteException('Could not write to the output.'));
+
+        StreamWriter::isReady(false, null);
+    }
+
+    public function testKeepsTheReasonOfAStreamThatRefusesToWrite(): void
+    {
+        set_error_handler(static function (int $level, string $message): never {
+            throw new RuntimeException('The application saw: ' . $message);
+        });
+
+        try {
+            StreamWriter::write(ShutSocket::open(), 'abc');
+            self::fail('The write did not fail.');
+        } catch (WriteException $exception) {
+            $this->assertStringStartsWith('Could not write to the output: fwrite(): Send of 3 bytes failed', $exception->getMessage());
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    public function testKeepsTheReasonWhenTheStreamCannotBeWaitedFor(): void
+    {
+        $socket = ShutSocket::open();
+        stream_filter_append($socket, 'string.toupper', STREAM_FILTER_WRITE);
+
+        $this->expectException(WriteException::class);
+        $this->expectExceptionMessageMatches('/^Could not write to the output: fwrite\(\): Send of 3 bytes failed/');
+
+        StreamWriter::write($socket, 'abc');
+    }
+
+    public function testReportsAnErrorOfTheCodeOfTheStreamWhileWaitingAsUsual(): void
+    {
+        ScriptedStream::$results = [0, 3];
+        ScriptedStream::$error   = 'from the stream';
+        $display                 = ini_set('display_errors', '0');
+        $log = ini_set('log_errors', '0');
+        error_clear_last();
+
+        StreamWriter::write(self::open('scripted://'), 'abc');
+        ini_set('display_errors', (string) $display);
+        ini_set('log_errors', (string) $log);
+
+        $this->assertSame('from the stream', error_get_last()['message'] ?? null);
+        error_clear_last();
+    }
+
     public function testLeavesAnErrorOfTheCodeOfTheStreamToTheHandlerSetBefore(): void
     {
-        // The stream also copies what it takes to a full device.
-        ShortWriteStream::$copy = self::open('/dev/full');
+        // The stream also copies what it takes to a socket that refuses it.
+        ShortWriteStream::$copy = ShutSocket::open();
         $errors                 = new ArrayObject();
         set_error_handler(static function (int $level, string $message, string $file, int $line) use ($errors): bool {
-            $errors->append([$level, $message, basename($file), $line > 0]);
+            $errors->append([$level, str_starts_with($message, 'fwrite(): Send of 3 bytes failed'), basename($file), $line > 0]);
 
             return true;
         });
@@ -138,23 +202,27 @@ final class StreamWriterTest extends TestCase
 
         $this->assertSame('abc', ShortWriteStream::$written);
         $this->assertSame(
-            [[E_NOTICE, 'fwrite(): Write of 3 bytes failed with errno=28 No space left on device', 'ShortWriteStream.php', true]],
+            [[E_NOTICE, true, 'ShortWriteStream.php', true]],
             $errors->getArrayCopy(),
         );
         // PHP did not deal with it a second time.
         $this->assertNull(error_get_last());
     }
 
-    public function testWritesALongTextInPiecesInTimeThatGrowsWithItsLength(): void
+    public function testCopiesOnlyAPieceOfALongTextAtATime(): void
     {
-        $bytes = str_repeat('0123456789abcde', 2_000_000);
-        $start = hrtime(true);
+        // PHP hands a user-defined stream 8192 bytes at a time. The 0 ends the first fwrite() after a part.
+        $bytes                   = str_repeat('0123456789abcdef', 131_072);
+        ScriptedStream::$results = [8192, 0, ...array_fill(0, 255, 8192)];
+        $stream                  = self::open('scripted://');
+        memory_reset_peak_usage();
+        $before = memory_get_peak_usage();
 
-        StreamWriter::write(self::open('short://4096'), $bytes);
+        StreamWriter::write($stream, $bytes);
 
-        // 30 MB in about 0.1 s; copying all that is left for each 4 KB takes tens of seconds.
-        $this->assertLessThan(5e9, hrtime(true) - $start);
-        $this->assertTrue($bytes === ShortWriteStream::$written);
+        // Copying all of the 2 MB that is left after each part takes time that grows with the square of the length.
+        $this->assertLessThan(1_000_000, memory_get_peak_usage() - $before);
+        $this->assertSame([], ScriptedStream::$results);
     }
 
     public function testFailsWhenAStreamThatCannotBeWaitedForFailsWithoutSayingWhy(): void
@@ -164,23 +232,46 @@ final class StreamWriterTest extends TestCase
         StreamWriter::write(self::open('short://-1'), 'a');
     }
 
-    #[RequiresOperatingSystemFamily('Linux')]
-    public function testFailsWhenTheStreamKeepsFailingWithoutSayingWhy(): void
+    /**
+     * @param list<int|false> $results
+     */
+    #[DataProvider('failuresInARow')]
+    public function testFailsWhenTheStreamFailsTwiceInARow(array $results): void
     {
-        FailingStream::$ready = self::open('/dev/null');
+        ScriptedStream::$results = $results;
 
         $this->expectExceptionObject(new WriteException('Could not write to the output.'));
 
-        StreamWriter::write(self::open('failing://'), 'a');
+        StreamWriter::write(self::open('scripted://'), 'abc');
     }
 
-    #[RequiresOperatingSystemFamily('Linux')]
-    public function testFailsWhenTheDeviceIsFull(): void
+    /**
+     * @return array<string, array{list<int|false>}>
+     */
+    public static function failuresInARow(): array
     {
-        $this->expectException(WriteException::class);
-        $this->expectExceptionMessageMatches('/^Could not write to the output: .*No space left on device$/');
+        return ['at once' => [[false, false, 3]], 'after a part' => [[false, 1, false, false, false, 2]]];
+    }
 
-        StreamWriter::write(self::open('/dev/full'), 'a');
+    /**
+     * @param list<int|false> $results
+     */
+    #[DataProvider('failuresThatPass')]
+    public function testGoesOnAfterASingleFailure(array $results): void
+    {
+        ScriptedStream::$results = $results;
+
+        StreamWriter::write(self::open('scripted://'), 'abc');
+
+        $this->assertSame([], ScriptedStream::$results);
+    }
+
+    /**
+     * @return array<string, array{list<int|false>}>
+     */
+    public static function failuresThatPass(): array
+    {
+        return ['once' => [[false, 3]], 'after a full stream' => [[0, false, 3]], 'before and after a part' => [[false, 1, false, false, 2]]];
     }
 
     public function testPutsTheErrorHandlerBack(): void

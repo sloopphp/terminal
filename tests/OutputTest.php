@@ -10,6 +10,7 @@ use PHPUnit\Framework\Attributes\RequiresOperatingSystemFamily;
 use PHPUnit\Framework\TestCase;
 use Sloop\Terminal\Output;
 use Sloop\Terminal\Style;
+use Sloop\Terminal\Tests\Fixtures\ShutSocket;
 use Sloop\Terminal\Text;
 use Sloop\Terminal\WriteException;
 use TypeError;
@@ -230,13 +231,10 @@ final class OutputTest extends TestCase
 
     public function testFailsWhenTheStreamDoesNotTakeTheLine(): void
     {
-        $stream = fopen(__FILE__, 'r');
-        self::assertNotFalse($stream);
-
         $this->expectException(WriteException::class);
         $this->expectExceptionMessageMatches('/^Could not write to the output: fwrite\(\): .+/');
 
-        new Output($stream)->line('a');
+        new Output(ShutSocket::open())->line('a');
     }
 
     /**
