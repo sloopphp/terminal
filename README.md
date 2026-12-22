@@ -1,0 +1,100 @@
+# Sloop Terminal
+
+Styled text and tables for the terminal, with control characters made visible.
+
+> **Status**: Early development
+
+## Requirements
+
+- PHP 8.5+ with `ext-intl` (ICU 62 or later) and `ext-mbstring`
+
+## Installation
+
+The package is not on Packagist. Add the repository to your `composer.json`:
+
+```json
+{
+    "repositories": [
+        { "type": "vcs", "url": "https://github.com/sloopphp/terminal" }
+    ],
+    "require": {
+        "sloopphp/terminal": "dev-main"
+    }
+}
+```
+
+## Usage
+
+```php
+use Sloop\Terminal\Output;
+use Sloop\Terminal\Style;
+use Sloop\Terminal\Text;
+
+$out = new Output(STDOUT);
+
+$out->line('Created: ', new Text('app/Controllers/UserController.php', Style::Green));
+
+$out->table(['Migration', 'Status', 'Applied at'], [
+    ['20261222_create_users', new Text('applied', Style::Green), '2026-12-22 10:00'],
+    ['20261223_add_index', new Text('pending', Style::Yellow), ''],
+]);
+```
+
+```
+Created: app/Controllers/UserController.php
+Migration              Status   Applied at
+20261222_create_users  applied  2026-12-22 10:00
+20261223_add_index     pending
+```
+
+Create a second `Output` with `STDERR` for errors.
+
+### Styles
+
+`Bold`, `Underline` and eight colors: `Black`, `Red`, `Green`, `Yellow`, `Blue`, `Magenta`, `Cyan` and `White`.
+A `Text` takes any number of styles but only one color; a second one throws an `InvalidArgumentException`.
+
+Styles are written only when the stream is a terminal that shows them. They are left out when
+
+- the [`NO_COLOR`](https://no-color.org) environment variable is set to anything but an empty string,
+- the stream is a file or a pipe, or
+- `TERM` is `dumb`.
+
+Pass `true` or `false` as the second argument of `Output` to decide yourself.
+
+### Control characters
+
+Text is shown, not acted on. Escape sequences, other control characters, invisible format characters and bytes that are
+not UTF-8 come out in a visible notation, so data from outside cannot clear the screen or rewrite a line:
+
+```php
+$out->line("a\e[2Jb"); // a\e[2Jb
+```
+
+- Line feeds and tabs work as usual in `line()` and come out as `\n` and `\t` in a table cell.
+- A carriage return comes out as `\r`, also before a line feed.
+- Text that already contains the two characters `\e` looks the same as an escaped one.
+- Flags made of tag characters, such as the one of England, come out as a black flag and the notation of the tags.
+
+### Tables
+
+Columns are left-aligned and as wide as their widest cell. A row wider than the terminal is not cut. Every row must have
+one cell per header, otherwise `table()` throws an `InvalidArgumentException` before it writes anything.
+
+### Errors
+
+A stream that does not take the output, such as a closed pipe (`command | head`) or a full disk, throws a
+`Sloop\Terminal\WriteException`.
+
+## Development
+
+```bash
+composer install
+git config core.hooksPath .githooks       # check commit messages, scan for secrets
+.claude/quality-gate.sh                   # static checks and tests
+.claude/quality-gate.sh --with-mutation   # also run mutation testing
+```
+
+## License
+
+MIT License. See [LICENSE](LICENSE) for details.
