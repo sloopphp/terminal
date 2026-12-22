@@ -64,13 +64,15 @@ Pass `true` or `false` as the second argument of `Output` to decide yourself.
 
 ### Control characters
 
-Text is shown, not acted on. Escape sequences, other control characters, invisible format characters and bytes that are
-not UTF-8 come out in a visible notation, so data from outside cannot clear the screen or rewrite a line:
+Text is shown, not acted on. Escape sequences, other control characters, format characters, characters that Unicode has
+not assigned and bytes that are not UTF-8 come out in a visible notation, so data from outside cannot clear the screen or
+rewrite a line:
 
 ```php
 $out->line("a\e[2Jb"); // a\e[2Jb
 ```
 
+- Characters that choose the shape of the one before them, such as variation selectors, are left as they are.
 - Line feeds and tabs work as usual in `line()` and come out as `\n` and `\t` in a table cell.
 - A carriage return comes out as `\r`, also before a line feed.
 - Text that already contains the two characters `\e` looks the same as an escaped one.
@@ -94,6 +96,9 @@ git config core.hooksPath .githooks       # check commit messages, scan for secr
 .claude/quality-gate.sh                   # static checks and tests
 .claude/quality-gate.sh --with-mutation   # also run mutation testing
 ```
+
+The hooks run from the branch you have checked out, so read the changes to `.githooks/` before you check out a branch from
+a fork.
 
 ## License
 

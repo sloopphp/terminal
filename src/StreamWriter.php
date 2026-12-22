@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Sloop\Terminal;
 
+use TypeError;
 use ValueError;
 
 /**
@@ -19,14 +20,12 @@ final class StreamWriter
      * @param  resource       $stream Stream to write to
      * @param  string         $bytes  Bytes to write
      * @return void
+     * @throws TypeError      If the stream has been closed
      * @throws WriteException If the stream does not take them
      */
     public static function write($stream, string $bytes): void
     {
-        set_error_handler(
-            static fn (int $level, string $message): never => throw new WriteException('Could not write to the output: ' . $message),
-            E_NOTICE | E_WARNING,
-        );
+        set_error_handler(self::handleError(...), E_NOTICE | E_WARNING);
 
         try {
             while ($bytes !== '') {
@@ -45,7 +44,29 @@ final class StreamWriter
     }
 
     /**
-     * Wait until the stream takes bytes again.
+     * Turn an error raised while writing into an exception.
+     *
+     * @param  int            $level   Level of the error
+     * @param  string         $message Message of the error
+     * @return bool           Whether the error is dealt with; false leaves it to PHP
+     * @throws WriteException If the error means that the stream does not take the bytes
+     */
+    public static function handleError(int $level, string $message): bool
+    {
+        // Raised by the code of a user-defined stream, which may well have written the bytes.
+        if (!str_starts_with($message, 'fwrite(): ') && !str_starts_with($message, 'stream_select(): ')) {
+            return false;
+        }
+        // A signal ended the wait (EINTR); the caller writes again, and waits again if the stream is still full.
+        if (str_starts_with($message, 'stream_select(): Unable to select [4]')) {
+            return true;
+        }
+
+        throw new WriteException('Could not write to the output: ' . $message);
+    }
+
+    /**
+     * Wait until the stream takes bytes again, or a signal arrives.
      *
      * @param  resource       $stream Stream to wait for
      * @return void

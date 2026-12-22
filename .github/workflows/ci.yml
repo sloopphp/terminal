@@ -8,6 +8,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   tests:
     name: Tests (PHP ${{ matrix.php }} / ${{ matrix.os }})
@@ -45,7 +48,7 @@ jobs:
 
       # CI runs tests in random order every time to detect order-dependent tests.
       # On failure, pass the Random Seed from the output header to --random-order-seed
-      # to reproduce. Local runs keep the executionOrder in phpunit.xml (depends).
+      # to reproduce. Local runs use the default order.
       # --display-skipped names each skipped test in the log, so a test limited to
       # one OS can be checked by name rather than by the skip count.
       - name: Run tests
@@ -220,12 +223,14 @@ jobs:
       # not enabled the hooks and for commits made with --no-verify.
       - name: Check commit messages
         run: |
+          # The subject only (%s): the script skips lines starting with #, which
+          # a message given with "git commit -m" keeps.
           # Taken apart from the loop: a failure inside $(...) in the for list
           # would leave the loop empty and the job green.
           shas=$(git rev-list --no-merges "${BASE_SHA}..${HEAD_SHA}") || exit 1
           status=0
           for sha in $shas; do
-            git log -1 --format=%B "$sha" > "${RUNNER_TEMP}/message"
+            git log -1 --format=%s "$sha" > "${RUNNER_TEMP}/message"
             if ! .githooks/check-commit-message.sh "${RUNNER_TEMP}/message"; then
               echo "  in ${sha}"
               status=1

@@ -98,8 +98,8 @@ final class OutputTest extends TestCase
     }
 
     /**
-     * @param array<array-key, string>       $headers
-     * @param list<array<array-key, string>> $rows
+     * @param array<array-key, string>                   $headers
+     * @param array<array-key, array<array-key, string>> $rows
      */
     #[DataProvider('misalignedTables')]
     public function testTableRefusesRowsThatDoNotLineUpBeforeWritingAnything(array $headers, array $rows, string $message): void
@@ -116,16 +116,41 @@ final class OutputTest extends TestCase
     }
 
     /**
-     * @return array<string, array{array<array-key, string>, list<array<array-key, string>>, string}>
+     * @return array<string, array{array<array-key, string>, array<array-key, array<array-key, string>>, string}>
      */
     public static function misalignedTables(): array
     {
         return [
             'no header'         => [[], [], 'The headers of a table must be a list with at least one header.'],
             'headers with keys' => [['a' => 'b'], [], 'The headers of a table must be a list with at least one header.'],
-            'too few cells'     => [['a', 'b'], [['1', '2'], ['1']], 'Row 1 of the table must have 2 cells, got 1.'],
-            'too many cells'    => [['a'], [['1', '2']], 'Row 0 of the table must have 1 cells, got 2.'],
+            'rows with keys'    => [['a'], ["\e[2J" => ['1', '2']], 'The rows of a table must be a list, got an array with keys.'],
+            'too few cells'     => [['a', 'b'], [['1', '2'], ['1']], 'Row 1 of the table must have as many cells as there are headers (2), got 1.'],
+            'too many cells'    => [['a'], [['1', '2']], 'Row 0 of the table must have as many cells as there are headers (1), got 2.'],
             'row with keys'     => [['a', 'b'], [['b' => '2', 'a' => '1']], 'Row 0 of the table must be a list, got an array with keys.'],
+        ];
+    }
+
+    /**
+     * @param list<mixed>       $headers
+     * @param list<list<mixed>> $rows
+     */
+    #[DataProvider('tablesOfOtherTypes')]
+    public function testTableRefusesCellsOfOtherTypes(array $headers, array $rows): void
+    {
+        $this->expectException(TypeError::class);
+
+        // @phpstan-ignore argument.type, argument.type (the wrong types are what is tested)
+        new Output(self::memory())->table($headers, $rows);
+    }
+
+    /**
+     * @return array<string, array{list<mixed>, list<list<mixed>>}>
+     */
+    public static function tablesOfOtherTypes(): array
+    {
+        return [
+            'header' => [[1.5], []],
+            'cell'   => [['a'], [[false]]],
         ];
     }
 
@@ -161,6 +186,46 @@ final class OutputTest extends TestCase
                 );
             }
         }
+    }
+
+    public function testTakesAPersistentStream(): void
+    {
+        $server = stream_socket_server('tcp://127.0.0.1:0');
+        self::assertNotFalse($server);
+        $client = stream_socket_client('tcp://' . stream_socket_get_name($server, false), flags: STREAM_CLIENT_CONNECT | STREAM_CLIENT_PERSISTENT);
+        self::assertNotFalse($client);
+        $this->assertSame('persistent stream', get_resource_type($client));
+
+        new Output($client)->line('a');
+        $connection = stream_socket_accept($server);
+        self::assertNotFalse($connection);
+        $this->assertSame("a\n", fgets($connection));
+        fclose($client);
+    }
+
+    public function testTableDoesNotHoldThePaddingOfAllRows(): void
+    {
+        $stream = fopen('php://temp/maxmemory:0', 'w+');
+        self::assertNotFalse($stream);
+        $rows = array_fill(0, 2_000, ['a', 'b']);
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+
+        new Output($stream)->table(['a', 'b'], [[str_repeat('x', 10_000), 'b'], ...$rows]);
+
+        // The table is 20 MB.
+        $this->assertLessThan(5_000_000, memory_get_peak_usage() - $before);
+    }
+
+    public function testFailsWhenTheStreamHasBeenClosed(): void
+    {
+        $stream = self::memory();
+        $output = new Output($stream);
+        fclose($stream);
+
+        $this->expectException(TypeError::class);
+
+        $output->line('a');
     }
 
     public function testFailsWhenTheStreamDoesNotTakeTheLine(): void

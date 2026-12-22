@@ -41,6 +41,15 @@ final class DisplayWidth
     private const string EMOJI_FORM = "\u{FE0F}";
 
     /**
+     * ZERO WIDTH NON-JOINER and ZERO WIDTH JOINER.
+     *
+     * The other format characters VisibleText lets through are signs drawn before a number or word.
+     *
+     * @var list<string>
+     */
+    private const array JOINERS = ["\u{200C}", "\u{200D}"];
+
+    /**
      * The number of columns the text takes up.
      *
      * @param  string           $text Valid UTF-8 without control characters
@@ -53,7 +62,9 @@ final class DisplayWidth
             return \strlen($text);
         }
 
-        if (preg_match_all('/\X/u', $text, $clusters) === false) {
+        // A flag is a pair of regional indicators. \X alone looks back over all of them for each flag,
+        // so a long run would take time that grows with the square of its length.
+        if (preg_match_all('/[\x{1F1E6}-\x{1F1FF}]{2}|\X/u', $text, $clusters) === false) {
             throw new RuntimeException('Could not split the text into characters: ' . preg_last_error_msg() . '.');
         }
 
@@ -102,7 +113,7 @@ final class DisplayWidth
         if (
             $type === IntlChar::CHAR_CATEGORY_NON_SPACING_MARK
             || $type === IntlChar::CHAR_CATEGORY_ENCLOSING_MARK
-            || $type === IntlChar::CHAR_CATEGORY_FORMAT_CHAR
+            || \in_array($character, self::JOINERS, true)
         ) {
             return 0;
         }

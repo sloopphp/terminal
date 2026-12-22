@@ -17,6 +17,15 @@ final class DisplayWidthTest extends TestCase
         $this->assertSame($expected, DisplayWidth::of($text));
     }
 
+    public function testCountsALongRunOfFlagsInTimeThatGrowsWithItsLength(): void
+    {
+        $start = hrtime(true);
+        $this->assertSame(100_000, DisplayWidth::of(str_repeat("\u{1F1EF}", 100_000)));
+
+        // About 0.1 s; looking back over the whole run for each flag takes about half a minute.
+        $this->assertLessThan(5e9, hrtime(true) - $start);
+    }
+
     public function testRefusesTextThatIsNotUtf8(): void
     {
         $this->expectExceptionObject(
@@ -47,6 +56,8 @@ final class DisplayWidthTest extends TestCase
             'Thai with sara am'                    => ["\u{0E01}\u{0E33}", 2],
             'Hangul syllable'                      => ['한', 2],
             'Hangul in letters'                    => ["\u{1112}\u{1161}\u{11AB}", 2],
+            'Arabic number sign'                   => ["\u{0600}\u{0661}", 2],
+            'non-joiner between letters'           => ["a\u{200C}b", 2],
             'joiner between letters'               => ["a\u{200D}b", 2],
             'emoji'                                => ["\u{1F600}", 2],
             'emoji joined into one'                => ["\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", 2],
@@ -58,6 +69,8 @@ final class DisplayWidthTest extends TestCase
             'keycap'                               => ["1\u{FE0F}\u{20E3}", 2],
             'emoji form asked of a letter'         => ["a\u{FE0F}", 1],
             'flag'                                 => ["\u{1F1EF}\u{1F1F5}", 2],
+            'flag and half of one'                 => ["\u{1F1EF}\u{1F1F5}\u{1F1EF}", 3],
+            'flag in emoji form'                   => ["\u{1F1EF}\u{1F1F5}\u{FE0F}", 2],
         ];
     }
 }

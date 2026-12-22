@@ -3,7 +3,8 @@
 # Runs the quality gates in order and prints each exit code at the end.
 #
 # Based on .claude/quality-gate.sh of sloopphp/framework@53110b2,
-# without its database and baseline gates.
+# without its database, baseline and ignore checks, its lock against a second run
+# in the same checkout, and its --help.
 #
 # Each command runs on its own, so its exit code is not replaced by that of a
 # pipe. A gate that exits 0 without having inspected anything fails too: the

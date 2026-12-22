@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Sloop\Terminal\Tests;
 
+use ArrayObject;
 use PHPUnit\Framework\Attributes\RequiresOperatingSystemFamily;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\TestCase;
 use Sloop\Terminal\StreamWriter;
 use Sloop\Terminal\Tests\Fixtures\ShortWriteStream;
@@ -62,6 +64,43 @@ final class StreamWriterTest extends TestCase
         self::assertNotFalse($before);
         self::assertNotFalse($after);
         $this->assertLessThan(100_000, self::processorTime($after) - self::processorTime($before));
+    }
+
+    #[RequiresPhpExtension('pcntl')]
+    public function testKeepsWaitingWhenASignalArrives(): void
+    {
+        $process = proc_open(
+            [PHP_BINARY, '-r', 'sleep(2); echo strlen(stream_get_contents(STDIN));'],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w']],
+            $pipes,
+        );
+        self::assertNotFalse($process);
+        stream_set_blocking($pipes[0], false);
+        $signals = new ArrayObject();
+        pcntl_async_signals(true);
+        pcntl_signal(SIGALRM, static fn () => $signals->append(SIGALRM));
+        pcntl_alarm(1);
+
+        StreamWriter::write($pipes[0], str_repeat('x', 1_000_000));
+        pcntl_signal(SIGALRM, SIG_DFL);
+        fclose($pipes[0]);
+
+        $this->assertSame('1000000', stream_get_contents($pipes[1]));
+        $this->assertCount(1, $signals);
+        proc_close($process);
+    }
+
+    public function testTellsAnInterruptedWaitFromAFailure(): void
+    {
+        $this->assertTrue(StreamWriter::handleError(E_WARNING, 'stream_select(): Unable to select [4]: Interrupted system call (max_fd=5)'));
+
+        $this->expectExceptionObject(new WriteException('Could not write to the output: stream_select(): Unable to select [9]: Bad file descriptor (max_fd=5)'));
+        StreamWriter::handleError(E_WARNING, 'stream_select(): Unable to select [9]: Bad file descriptor (max_fd=5)');
+    }
+
+    public function testLeavesAnErrorOfTheCodeOfTheStreamToPhp(): void
+    {
+        $this->assertFalse(StreamWriter::handleError(E_WARNING, 'filemtime(): stat failed for a'));
     }
 
     public function testFailsWhenTheStreamFailsWithoutSayingWhy(): void

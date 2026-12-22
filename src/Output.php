@@ -52,7 +52,7 @@ final readonly class Output
      */
     public function __construct(mixed $stream, ?bool $colors = null)
     {
-        if (!\is_resource($stream) || get_resource_type($stream) !== 'stream') {
+        if (!\is_resource($stream) || !\in_array(get_resource_type($stream), ['stream', 'persistent stream'], true)) {
             throw new TypeError(self::class . '::__construct(): Argument #1 ($stream) must be an open stream, ' . get_debug_type($stream) . ' given');
         }
 
@@ -69,6 +69,7 @@ final readonly class Output
      * @param  string|Text      ...$parts Parts of the line; none writes an empty line
      * @return void
      * @throws RuntimeException If PCRE fails on a part
+     * @throws TypeError        If the stream has been closed
      * @throws WriteException   If the stream does not take the line
      */
     public function line(string|Text ...$parts): void
@@ -92,44 +93,51 @@ final readonly class Output
      * @param  list<string>             $headers Header of each column
      * @param  list<list<string|Text>>  $rows    Rows, each with one cell per header
      * @return void
-     * @throws InvalidArgumentException If there is no header, or a row is not a list with one cell per header
+     * @throws InvalidArgumentException If there is no header, the rows are not a list, or a row is not a list with one cell per header
      * @throws RuntimeException         If PCRE fails on a cell
+     * @throws TypeError                If the stream has been closed
      * @throws WriteException           If the stream does not take the table
      */
     public function table(array $headers, array $rows): void
     {
         self::requireSameColumns($headers, $rows);
 
-        $lines = [array_map(static fn (string $header): Text => new Text(VisibleText::singleLine($header), Style::Bold), $headers)];
+        // Loops rather than array_map(), which would turn a cell of another type, such as false, into a string.
+        $cells = [];
+        foreach ($headers as $header) {
+            $cells[] = new Text(VisibleText::singleLine($header), Style::Bold);
+        }
+        $lines = [$cells];
         foreach ($rows as $row) {
-            $lines[] = array_map(self::singleLineCell(...), $row);
+            $cells = [];
+            foreach ($row as $cell) {
+                $cells[] = self::singleLineCell($cell);
+            }
+            $lines[] = $cells;
         }
 
-        $columns = array_fill(0, \count($headers), 0);
-        $widths  = [];
+        $widths = [];
         foreach ($lines as $number => $cells) {
             foreach ($cells as $column => $cell) {
-                $width                    = DisplayWidth::of($cell->text);
-                $widths[$number][$column] = $width;
-                $columns[$column]         = max($columns[$column], $width);
+                $widths[$column][$number] = DisplayWidth::of($cell->text);
             }
         }
+        $columns = array_map(max(...), $widths);
 
-        $table = '';
+        // One line at a time: with a wide cell, the padding of all the lines together can take far more memory than the cells.
         foreach ($lines as $number => $cells) {
+            $line    = '';
             $padding = '';
             foreach ($cells as $column => $cell) {
                 // Kept back until a cell follows, so that a row ending in empty cells has no trailing spaces.
                 if ($cell->text !== '') {
-                    $table  .= $padding . $this->styled($cell->text, $cell->styles);
+                    $line   .= $padding . $this->styled($cell->text, $cell->styles);
                     $padding = '';
                 }
-                $padding .= str_repeat(' ', $columns[$column] - $widths[$number][$column] + self::COLUMN_GAP);
+                $padding .= str_repeat(' ', $columns[$column] - $widths[$column][$number] + self::COLUMN_GAP);
             }
-            $table .= "\n";
+            StreamWriter::write($this->stream, $line . "\n");
         }
-
-        StreamWriter::write($this->stream, $table);
     }
 
     /**
@@ -138,7 +146,7 @@ final readonly class Output
      * @param  array<array-key, string>                        $headers Header of each column
      * @param  array<array-key, array<array-key, string|Text>> $rows    Rows of the table
      * @return void
-     * @throws InvalidArgumentException                        If there is no header, or a row is not a list with one cell per header
+     * @throws InvalidArgumentException                        If there is no header, the rows are not a list, or a row is not a list with one cell per header
      */
     private static function requireSameColumns(array $headers, array $rows): void
     {
@@ -146,12 +154,16 @@ final readonly class Output
             throw new InvalidArgumentException('The headers of a table must be a list with at least one header.');
         }
 
+        if (!array_is_list($rows)) {
+            throw new InvalidArgumentException('The rows of a table must be a list, got an array with keys.');
+        }
+
         foreach ($rows as $number => $row) {
             if (!array_is_list($row)) {
                 throw new InvalidArgumentException('Row ' . $number . ' of the table must be a list, got an array with keys.');
             }
             if (\count($row) !== \count($headers)) {
-                throw new InvalidArgumentException('Row ' . $number . ' of the table must have ' . \count($headers) . ' cells, got ' . \count($row) . '.');
+                throw new InvalidArgumentException('Row ' . $number . ' of the table must have as many cells as there are headers (' . \count($headers) . '), got ' . \count($row) . '.');
             }
         }
     }

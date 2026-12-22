@@ -6,7 +6,8 @@ rest of the public API. Classes marked `@internal` may change at any time.
 ## Rules
 
 - Everything `Output` writes goes through `VisibleText` first. Escape sequences come from `Style` only.
-- Characters are accepted by listing the ones that are safe, never by listing the dangerous ones.
+- Characters are accepted by listing the kinds that are safe, never by listing the dangerous ones: what `VisibleText` does
+  not name comes out in the visible notation.
 - No dependency on sloopphp/framework: the framework requires this package.
 - No arguments, commands, JSON or interactive input here; they belong to the CLI package.
 

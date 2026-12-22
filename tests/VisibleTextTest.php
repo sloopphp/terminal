@@ -42,6 +42,8 @@ final class VisibleTextTest extends TestCase
             'zero width space'            => ["a\u{200B}b", 'a\u{200B}b'],
             'soft hyphen'                 => ["a\u{AD}b", 'a\u{AD}b'],
             'byte order mark'             => ["\u{FEFF}a", '\u{FEFF}a'],
+            'letters that show nothing'   => ["a\u{3164}\u{FFA0}", 'a\u{3164}\u{FFA0}'],
+            'unassigned character'        => ["a\u{2065}\u{FFF0}", 'a\u{2065}\u{FFF0}'],
             'tag character'               => ["a\u{E0065}", 'a\u{E0065}'],
             'overlong escape'             => ["\xC0\x9B[2J", '\xC0\x9B[2J'],
             'surrogate'                   => ["\xED\xA0\x80", '\xED\xA0\x80'],
@@ -73,6 +75,7 @@ final class VisibleTextTest extends TestCase
             'emoji form'                 => ["\u{2764}\u{FE0F}"],
             'Arabic number sign'         => ["\u{0600}12\u{0605}\u{06DD}\u{070F}\u{0890}\u{0891}\u{08E2}"],
             'Kaithi number sign'         => ["\u{110BD}\u{110CD}"],
+            'private use'                => ["\u{E0B0}"],
             'no-break space'             => ["a\u{A0}b"],
         ];
     }

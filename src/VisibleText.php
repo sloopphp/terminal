@@ -9,10 +9,11 @@ use RuntimeException;
 /**
  * Turns the characters a terminal would act on into a visible notation.
  *
- * Control characters, line and paragraph separators, format characters and
- * bytes that are not UTF-8 are written as `\e`, `\x9B` or `\u{202E}` instead of
- * being sent to the terminal, so text from outside cannot clear the screen,
- * move the cursor or change the order in which characters are shown.
+ * Control characters, line and paragraph separators, format characters,
+ * characters Unicode has not assigned and bytes that are not UTF-8 are written
+ * as `\e`, `\x9B` or `\u{202E}` instead of being sent to the terminal, so text
+ * from outside cannot clear the screen, move the cursor or change the order in
+ * which characters are shown.
  *
  * @internal Used by Output.
  */
@@ -41,11 +42,37 @@ final class VisibleText
         '\x{200C}\x{200D}\x{0600}-\x{0605}\x{06DD}\x{070F}\x{0890}\x{0891}\x{08E2}\x{110BD}\x{110CD}';
 
     /**
-     * Character class contents: the characters written in the visible notation.
+     * Character class contents: the kinds of characters shown as they are.
+     *
+     * Letters, marks, numbers, punctuation, symbols, spaces and private use.
+     * What is left is controls, format characters, line and paragraph
+     * separators and the characters this PCRE does not know, which a later
+     * version of Unicode can make format characters.
      *
      * @var string
      */
-    private const string ESCAPED = '\p{Cc}\p{Cf}\p{Zl}\p{Zp}';
+    private const string SHOWN = '\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}\p{Co}';
+
+    /**
+     * Character class contents: letters that show nothing, HANGUL FILLER and its halfwidth form.
+     *
+     * @var string
+     */
+    private const string FILLERS = '\x{3164}\x{FFA0}';
+
+    /**
+     * A character to write in the visible notation when the text takes one line.
+     *
+     * @var string
+     */
+    private const string ESCAPED_ON_ONE_LINE = '/[^' . self::SHOWN . self::ALLOWED_FORMAT . ']|[' . self::FILLERS . ']/u';
+
+    /**
+     * A character to write in the visible notation when line feeds and tabs work as such.
+     *
+     * @var string
+     */
+    private const string ESCAPED_ON_LINES = '/[^\n\t' . self::SHOWN . self::ALLOWED_FORMAT . ']|[' . self::FILLERS . ']/u';
 
     /**
      * Write every character a terminal would act on in the visible notation, line feeds and tabs included.
@@ -56,7 +83,7 @@ final class VisibleText
      */
     public static function singleLine(string $text): string
     {
-        return self::escape($text, self::ALLOWED_FORMAT);
+        return self::escape($text, self::ESCAPED_ON_ONE_LINE);
     }
 
     /**
@@ -68,18 +95,18 @@ final class VisibleText
      */
     public static function multiLine(string $text): string
     {
-        return self::escape($text, self::ALLOWED_FORMAT . '\n\t');
+        return self::escape($text, self::ESCAPED_ON_LINES);
     }
 
     /**
-     * Write the characters of ESCAPED and the invalid bytes in the visible notation.
+     * Write the invalid bytes and the characters that are not shown as they are in the visible notation.
      *
      * @param  string           $text    Text to show
-     * @param  string           $allowed Character class contents of the characters to leave as they are
+     * @param  string           $escaped Pattern of the characters to write in the visible notation
      * @return string           Valid UTF-8
      * @throws RuntimeException If PCRE fails on the text
      */
-    private static function escape(string $text, string $allowed): string
+    private static function escape(string $text, string $escaped): string
     {
         if (!mb_check_encoding($text, 'UTF-8')) {
             $text = self::replace(
@@ -90,7 +117,7 @@ final class VisibleText
         }
 
         return self::replace(
-            '/(?![' . $allowed . '])[' . self::ESCAPED . ']/u',
+            $escaped,
             static fn (array $match): string => self::character($match[0]),
             $text,
         );

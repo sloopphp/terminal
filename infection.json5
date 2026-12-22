@@ -31,19 +31,6 @@
             "ignore": [
                 "Sloop\\Terminal\\DisplayWidth::of"
             ]
-        },
-        // Every column has a cell, and no cell is narrower than 0. This also hides
-        // the mutant of the start index on that line, which the table tests kill.
-        "DecrementInteger": {
-            "ignore": [
-                "Sloop\\Terminal\\Output::table::108"
-            ]
-        },
-        // The order of the characters in a character class does not matter.
-        "Concat": {
-            "ignore": [
-                "Sloop\\Terminal\\VisibleText::multiLine"
-            ]
         }
     },
     "testFramework": "phpunit"
