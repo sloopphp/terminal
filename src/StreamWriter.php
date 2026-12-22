@@ -15,7 +15,16 @@ use ValueError;
 final class StreamWriter
 {
     /**
+     * The most bytes handed to the stream at once.
+     *
+     * @var int
+     */
+    private const int PIECE = 65_536;
+
+    /**
      * Write all the bytes, waiting while a non-blocking stream is full.
+     *
+     * A signal that arrives meanwhile does not end the writing.
      *
      * @param  resource       $stream Stream to write to
      * @param  string         $bytes  Bytes to write
@@ -25,18 +34,31 @@ final class StreamWriter
      */
     public static function write($stream, string $bytes): void
     {
-        set_error_handler(self::handleError(...), E_NOTICE | E_WARNING);
+        // An error raised elsewhere comes from the code of a user-defined stream, which may well have
+        // written the bytes. It goes where it would have gone without this handler.
+        $previous = get_error_handler();
+        set_error_handler(
+            static fn (int $level, string $message, string $file, int $line): bool => $file === __FILE__
+                ? self::handleError($message)
+                : $previous !== null && $previous($level, $message, $file, $line) !== false,
+        );
 
         try {
-            while ($bytes !== '') {
-                $written = fwrite($stream, $bytes);
-                if ($written === false) {
+            $offset = 0;
+            $failed = false;
+            while ($offset < \strlen($bytes)) {
+                // In pieces: copying all that is left each time would take time that grows with the square of the length.
+                $written = fwrite($stream, substr($bytes, $offset, self::PIECE));
+                if ($written === false && $failed) {
                     throw new WriteException('Could not write to the output.');
                 }
-                if ($written === 0) {
+                // fwrite() does not say so when a signal ended it (EINTR). A stream that can be written to
+                // again takes something the next time, so only a second failure in a row is a real one.
+                $failed  = $written === false;
+                $offset += (int) $written;
+                if ((int) $written === 0) {
                     self::waitUntilWritable($stream);
                 }
-                $bytes = substr($bytes, $written);
             }
         } finally {
             restore_error_handler();
@@ -44,21 +66,16 @@ final class StreamWriter
     }
 
     /**
-     * Turn an error raised while writing into an exception.
+     * Turn an error of fwrite() or stream_select() into an exception.
      *
-     * @param  int            $level   Level of the error
      * @param  string         $message Message of the error
-     * @return bool           Whether the error is dealt with; false leaves it to PHP
+     * @return bool           True: the error only means that a signal ended the wait
      * @throws WriteException If the error means that the stream does not take the bytes
      */
-    public static function handleError(int $level, string $message): bool
+    public static function handleError(string $message): bool
     {
-        // Raised by the code of a user-defined stream, which may well have written the bytes.
-        if (!str_starts_with($message, 'fwrite(): ') && !str_starts_with($message, 'stream_select(): ')) {
-            return false;
-        }
-        // A signal ended the wait (EINTR); the caller writes again, and waits again if the stream is still full.
-        if (str_starts_with($message, 'stream_select(): Unable to select [4]')) {
+        // The number of EINTR.
+        if (str_contains($message, 'Unable to select [4]: ')) {
             return true;
         }
 
@@ -66,7 +83,7 @@ final class StreamWriter
     }
 
     /**
-     * Wait until the stream takes bytes again, or a signal arrives.
+     * Wait until the stream takes bytes again, however many signals arrive.
      *
      * @param  resource       $stream Stream to wait for
      * @return void
@@ -74,11 +91,13 @@ final class StreamWriter
      */
     private static function waitUntilWritable($stream): void
     {
-        $read   = null;
-        $write  = [$stream];
-        $except = null;
         try {
-            stream_select($read, $write, $except, null);
+            do {
+                $read   = null;
+                $write  = [$stream];
+                $except = null;
+                $ready  = stream_select($read, $write, $except, null);
+            } while ($ready === false);
         } catch (ValueError $error) {
             // A stream without a descriptor, such as one of a user-defined wrapper.
             throw new WriteException('Could not write to the output: it took nothing and cannot be waited for.', previous: $error);

@@ -11,9 +11,10 @@ use RuntimeException;
  * Counts the columns a text takes up in a terminal.
  *
  * Follows East Asian Width (UAX #11): Wide and Fullwidth characters take two
- * columns, every other one takes one, Ambiguous ones included. Terminals do not
- * all agree on emoji sequences and on scripts whose letters join, so the count
- * can differ from what one of them shows.
+ * columns, every other one takes one, Ambiguous ones included. Characters drawn
+ * onto the one before them take none, and an emoji sequence takes two at most.
+ * Terminals do not all agree on emoji sequences and on scripts whose letters
+ * join, so the count can differ from what one of them shows.
  *
  * @internal Used by Output.
  */

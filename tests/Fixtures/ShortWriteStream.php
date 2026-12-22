@@ -9,6 +9,9 @@ final class ShortWriteStream
     public static string $written = '';
 
     /** @var resource|null */
+    public static $copy;
+
+    /** @var resource|null */
     public $context;
 
     private int $limit = 0;
@@ -28,6 +31,9 @@ final class ShortWriteStream
 
         $taken          = substr($data, 0, $this->limit);
         self::$written .= $taken;
+        if (self::$copy !== null) {
+            fwrite(self::$copy, $taken);
+        }
 
         return \strlen($taken);
     }

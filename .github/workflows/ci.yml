@@ -30,7 +30,8 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: intl, mbstring
+          # pcntl is for the tests that send a signal. Windows does not have it.
+          extensions: intl, mbstring${{ matrix.os != 'windows-latest' && ', pcntl' || '' }}
           coverage: none
         env:
           # Fail this step when an extension cannot be installed.

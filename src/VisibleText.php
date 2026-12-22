@@ -56,6 +56,8 @@ final class VisibleText
     /**
      * Character class contents: letters that show nothing, HANGUL FILLER and its halfwidth form.
      *
+     * The fillers U+115F and U+1160 are not among them: they stand for a missing letter of an old Hangul syllable.
+     *
      * @var string
      */
     private const string FILLERS = '\x{3164}\x{FFA0}';
