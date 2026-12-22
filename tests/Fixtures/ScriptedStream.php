@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace Sloop\Terminal\Tests\Fixtures;
 
-/**
- * A stream that can be waited for and answers each write with the next result.
- */
+// A stream that can be waited for and answers each write with the next result.
 final class ScriptedStream
 {
     /** @var list<int|false> */

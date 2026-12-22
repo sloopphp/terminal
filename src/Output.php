@@ -70,7 +70,7 @@ final readonly class Output
      * @return void
      * @throws RuntimeException If PCRE fails on a part
      * @throws TypeError        If the stream has been closed
-     * @throws WriteException   If the stream does not take the line
+     * @throws WriteException   If the stream does not take the line, except where a filter hides it from PHP
      */
     public function line(string|Text ...$parts): void
     {
@@ -96,7 +96,7 @@ final readonly class Output
      * @throws InvalidArgumentException If there is no header, the headers or the rows are not a list, or a row is not a list with one cell per header
      * @throws RuntimeException         If PCRE fails on a cell
      * @throws TypeError                If the stream has been closed, or a header or a cell is of another type
-     * @throws WriteException           If the stream does not take the table
+     * @throws WriteException           If the stream does not take the table, except where a filter hides it from PHP
      */
     public function table(array $headers, array $rows): void
     {

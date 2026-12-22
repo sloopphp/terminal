@@ -17,6 +17,7 @@
         "lib-icu": ">=62"
     },
     "require-dev": {
+        "ext-openssl": "*",
         "friendsofphp/php-cs-fixer": "^3.0",
         "infection/infection": "^0.35.0",
         "phpcompatibility/php-compatibility": "^10.0@alpha",

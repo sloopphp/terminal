@@ -1,4 +1,3 @@
 #!/bin/sh
-# The work is in a .sh file so that shellcheck, which selects scripts by that
-# extension, reads it.
+# The work is in a .sh file, which editors and shellcheck know by its extension.
 exec "$(dirname "$0")/scan-staged-secrets.sh"

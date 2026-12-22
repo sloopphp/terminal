@@ -6,6 +6,10 @@
         ]
     },
     "timeout": 10,
+    // Infection counts a mutant that never ends as detected. These are the ones in
+    // the loop of StreamWriter::write(). Before raising the number, check by hand
+    // that a test of the changed line fails or never ends.
+    "maxTimeouts": 4,
     "logs": {
         "text": "build/infection/infection.log",
         "json": "build/infection/infection.json"

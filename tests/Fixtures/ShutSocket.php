@@ -6,12 +6,10 @@ namespace Sloop\Terminal\Tests\Fixtures;
 
 use RuntimeException;
 
-/**
- * A stream that refuses every write and says why.
- *
- * Not a file: Infection replaces the file:// wrapper, so an error on a file is
- * raised in its code there, and the test would fail whatever the mutant is.
- */
+// A stream that refuses every write and says why.
+//
+// Not a file: Infection replaces the file:// wrapper, so an error on a file is
+// raised in its code there, and the test would fail whatever the mutant is.
 final class ShutSocket
 {
     /**

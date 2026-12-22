@@ -32,7 +32,8 @@ names=()
 codes=()
 counts=()
 
-# Print how many items a gate inspected, or nothing when the tool reports no count.
+# Print how many items a gate inspected, or -- when the tool reports no count.
+# Nothing means that the tool reports one and its output no longer matches.
 gate_count() {
     local name="$1" plain="$2"
     case "$name" in
@@ -47,6 +48,7 @@ gate_count() {
         'gitleaks') sed -n 's/.*[^0-9]\([0-9][0-9]*\) commits scanned.*/\1/p' "$plain" ;;
         'typos') typos --files | wc -l | tr -d ' ' ;;
         'Infection') sed -n 's/^\([0-9][0-9]*\) mutations were generated.*/\1/p' "$plain" ;;
+        *) echo '--' ;;
     esac | tail -n 1
 }
 
@@ -113,7 +115,7 @@ run_installed_gate 'actionlint' actionlint run_actionlint
 shell_files=()
 while IFS= read -r file; do
     shell_files+=("$file")
-done < <(git ls-files '*.sh')
+done < <(git ls-files '*.sh' .githooks)
 if [ "${#shell_files[@]}" -eq 0 ]; then
     echo 'git ls-files matched no shell script' >&2
     exit 1
@@ -129,12 +131,12 @@ printf '\n=== Exit codes ===\n'
 failed=0
 for i in "${!names[@]}"; do
     status='OK  '
-    if [ "${codes[$i]}" -ne 0 ] || [ "${counts[$i]}" = '0' ]; then
+    if [ "${codes[$i]}" -ne 0 ] || [ "${counts[$i]:-0}" = '0' ]; then
         status='FAIL'
         failed=1
     fi
-    printf '  %s %-18s EXIT=%s  items=%s\n' "$status" "${names[$i]}" "${codes[$i]}" "${counts[$i]:---}"
+    printf '  %s %-18s EXIT=%s  items=%s\n' "$status" "${names[$i]}" "${codes[$i]}" "${counts[$i]:-?}"
 done
-printf '\n  items=-- means the tool reports no count.\n'
+printf '\n  items=-- means the tool reports no count, items=? that it could not be read.\n'
 
 exit "$failed"

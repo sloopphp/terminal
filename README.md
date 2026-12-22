@@ -75,7 +75,8 @@ $out->line("a\e[2Jb"); // a\e[2Jb
 
 - Two letters that show nothing, U+3164 and U+FFA0, and the line and paragraph separators come out in the notation too.
 - Characters that writing needs are left as they are although they do not show: the joiners, those that choose the shape of
-  the one before them, such as variation selectors, and the Hangul fillers U+115F and U+1160.
+  the one before them, such as variation selectors, the Hangul fillers U+115F and U+1160, the combining grapheme joiner
+  U+034F and the Khmer vowels U+17B4 and U+17B5.
 - Line feeds and tabs work as usual in `line()` and come out as `\n` and `\t` in a table cell.
 - A carriage return comes out as `\r`, also before a line feed.
 - Text that already contains the two characters `\e` looks the same as an escaped one.
@@ -91,6 +92,11 @@ or `Text`: turn numbers, booleans and `null` into strings first.
 
 A stream that does not take the output, such as a closed pipe (`command | head`) or a full disk, throws a
 `Sloop\Terminal\WriteException`.
+
+With a stream filter (`stream_filter_append()`), PHP does not tell the package everything:
+
+- When the stream is non-blocking and full, the part it does not take is lost without an exception.
+- An error that the filter raises goes to PHP's own error handling, not to the handler set with `set_error_handler()`.
 
 ## Development
 

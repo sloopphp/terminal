@@ -10,8 +10,9 @@ use ValueError;
 /**
  * Writes to a stream until it has taken everything.
  *
- * What fwrite() returns decides whether a write failed. The error PHP raises
- * with it only gives the reason, so nothing depends on its wording.
+ * An error raised by fwrite() means that the write failed, whatever fwrite()
+ * returns: for a TLS connection that is gone, it returns 0, the same as for a
+ * stream that is full.
  *
  * @internal Used by Output.
  */
@@ -61,6 +62,9 @@ final class StreamWriter
      * A signal that arrives meanwhile does not end the writing, unless PHP cannot
      * wait for the stream: one with a filter, or a user-defined one without stream_cast().
      *
+     * With a filter, PHP reports the bytes the filter took, not those the stream took,
+     * so what a full non-blocking stream refuses is lost without an exception.
+     *
      * @param  resource       $stream Stream to write to
      * @param  string         $bytes  Bytes to write
      * @return void
@@ -75,7 +79,9 @@ final class StreamWriter
         while ($offset < \strlen($bytes)) {
             // In pieces: copying all that is left each time would take time that grows with the square of the length.
             $written = $writer->tryToWrite($stream, substr($bytes, $offset, self::PIECE));
-            if ($written === false && $failed) {
+            // A signal ended the write to a socket if the reason is EINTR (4). Other streams give no reason then.
+            // Only the end is read: with error_include_args, PHP puts the bytes to write before it.
+            if ($writer->reason !== null && !str_contains(array_last(explode('): ', $writer->reason)), ' failed with errno=4 ')) {
                 throw self::failure($writer->reason);
             }
             if ($written !== false && $written > 0) {
@@ -83,10 +89,30 @@ final class StreamWriter
                 $failed  = false;
                 continue;
             }
-            // A signal can end a write before the stream has taken anything, which looks like a failure.
-            // The next write to a stream that is ready takes something, so a second failure is a real one.
-            $failed = $writer->waitUntilWritable($stream) && $written === false;
+            // The next write to a stream that is ready takes something, so a second failure in a row is a real one.
+            $refused = self::isRefusal($written, $writer->userDefined);
+            if ($refused && $failed) {
+                throw self::failure($writer->reason);
+            }
+            if ($writer->waitUntilWritable($stream)) {
+                $failed = $refused;
+            }
         }
+    }
+
+    /**
+     * Tell whether a write that took nothing counts as a failure.
+     *
+     * Another process can fill a pipe first, so 0 is none, except for a user-defined
+     * stream: one that says it is ready and takes nothing would be asked forever.
+     *
+     * @param  int|false $written     What fwrite() returned
+     * @param  bool      $userDefined Whether the stream is a user-defined one
+     * @return bool      True if a second one in a row ends the writing
+     */
+    public static function isRefusal(int|false $written, bool $userDefined): bool
+    {
+        return $written === false || $userDefined;
     }
 
     /**
@@ -142,17 +168,16 @@ final class StreamWriter
      */
     private function waitUntilWritable($stream): bool
     {
-        $failure = self::failure($this->reason ?? 'it took nothing and cannot be waited for.');
-        $read    = null;
-        $write   = [$stream];
-        $except  = null;
+        $read   = null;
+        $write  = [$stream];
+        $except = null;
 
         set_error_handler($this->keepReason(...));
         try {
             $ready = stream_select($read, $write, $except, null);
         } catch (ValueError) {
             // PHP cannot wait for the stream: one with a filter, or a user-defined one.
-            throw $failure;
+            throw self::failure('it took nothing and cannot be waited for.');
         } finally {
             restore_error_handler();
         }
@@ -166,13 +191,16 @@ final class StreamWriter
      * @param  int    $level   Level of the error
      * @param  string $message Message of the error
      * @param  string $file    File the error was raised in
-     * @return bool   False for an error of other code, such as a filter, which PHP then reports as usual
+     * @return bool   False for an error of other code, such as a filter, which PHP then reports as if no handler were set
      */
     private function keepReason(int $level, string $message, string $file): bool
     {
+        if ($file !== __FILE__) {
+            return false;
+        }
         $this->reason = $message;
 
-        return $file === __FILE__;
+        return true;
     }
 
     /**

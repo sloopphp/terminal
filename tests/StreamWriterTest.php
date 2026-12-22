@@ -11,6 +11,7 @@ use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Sloop\Terminal\StreamWriter;
+use Sloop\Terminal\Tests\Fixtures\GoneTlsPeer;
 use Sloop\Terminal\Tests\Fixtures\ScriptedStream;
 use Sloop\Terminal\Tests\Fixtures\ShortWriteStream;
 use Sloop\Terminal\Tests\Fixtures\ShutSocket;
@@ -123,6 +124,13 @@ final class StreamWriterTest extends TestCase
         ];
     }
 
+    public function testTellsAFullStreamFromOneThatRefuses(): void
+    {
+        $this->assertFalse(StreamWriter::isRefusal(0, false));
+        $this->assertTrue(StreamWriter::isRefusal(false, false));
+        $this->assertTrue(StreamWriter::isRefusal(0, true));
+    }
+
     public function testTellsAnInterruptedWaitFromAFailure(): void
     {
         $this->assertTrue(StreamWriter::isReady(1, null));
@@ -153,6 +161,43 @@ final class StreamWriterTest extends TestCase
         } finally {
             restore_error_handler();
         }
+    }
+
+    #[RequiresOperatingSystemFamily('Linux')]
+    #[RequiresPhpExtension('openssl')]
+    #[DataProvider('blockingModes')]
+    public function testFailsWhenTheOtherEndOfATlsConnectionIsGone(bool $blocking): void
+    {
+        // fwrite() returns 0 here, not false.
+        $stream = GoneTlsPeer::open();
+        stream_set_blocking($stream, $blocking);
+
+        $this->expectException(WriteException::class);
+        $this->expectExceptionMessageMatches('/^Could not write to the output: fwrite\(\): SSL operation failed/');
+
+        StreamWriter::write($stream, 'abc');
+    }
+
+    /**
+     * @return array<string, array{bool}>
+     */
+    public static function blockingModes(): array
+    {
+        return ['blocking' => [true], 'non-blocking' => [false]];
+    }
+
+    #[RequiresOperatingSystemFamily('Linux')]
+    public function testKeepsToTheTimeLimitOfTheStream(): void
+    {
+        // Nobody reads from the other end.
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        self::assertNotFalse($pair);
+        stream_set_timeout($pair[0], 0, 100_000);
+
+        $this->expectException(WriteException::class);
+        $this->expectExceptionMessageMatches('/^Could not write to the output: fwrite\(\): Send of \d+ bytes failed with errno=11 /');
+
+        StreamWriter::write($pair[0], str_repeat('x', 1_000_000));
     }
 
     public function testKeepsTheReasonWhenTheStreamCannotBeWaitedFor(): void
@@ -250,7 +295,7 @@ final class StreamWriterTest extends TestCase
      */
     public static function failuresInARow(): array
     {
-        return ['at once' => [[false, false, 3]], 'after a part' => [[false, 1, false, false, false, 2]]];
+        return ['at once' => [[false, false, 3]], 'nothing taken' => [[0, 0, 3]], 'nothing taken, then a failure' => [[0, false, 3]], 'after a part' => [[false, 1, false, false, false, 2]]];
     }
 
     /**
@@ -271,7 +316,7 @@ final class StreamWriterTest extends TestCase
      */
     public static function failuresThatPass(): array
     {
-        return ['once' => [[false, 3]], 'after a full stream' => [[0, false, 3]], 'before and after a part' => [[false, 1, false, false, 2]]];
+        return ['once' => [[false, 3]], 'full once' => [[0, 3]], 'before and after a part' => [[false, 1, false, false, 2]]];
     }
 
     public function testPutsTheErrorHandlerBack(): void
