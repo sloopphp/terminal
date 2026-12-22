@@ -1,0 +1,16 @@
+* text=auto eol=lf
+
+/.claude                export-ignore
+/.gitattributes         export-ignore
+/.githooks              export-ignore
+/.github                export-ignore
+/.gitignore             export-ignore
+/.php-cs-fixer.dist.php export-ignore
+/CLAUDE.md              export-ignore
+/_typos.toml            export-ignore
+/infection.json5        export-ignore
+/phpcs.xml              export-ignore
+/phpstan.neon           export-ignore
+/phpunit.xml            export-ignore
+/rector.php             export-ignore
+/tests                  export-ignore

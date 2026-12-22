@@ -1,0 +1,8 @@
+/vendor/
+/build/
+/.claude/worktrees/
+.env
+.env.*
+.php-cs-fixer.cache
+.phpunit.cache/
+*.log
