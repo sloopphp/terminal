@@ -1,0 +1,40 @@
+{
+    "$schema": "./vendor/infection/infection/resources/schema.json",
+    "source": {
+        "directories": [
+            "src"
+        ]
+    },
+    "timeout": 10,
+    // Infection counts a mutant that never ends as detected, although no test has
+    // failed. Put a test that fails before the one that hangs.
+    "maxTimeouts": 0,
+    "logs": {
+        "text": "build/infection/infection.log",
+        "json": "build/infection/infection.json"
+    },
+    "tmpDir": "build/infection/tmp",
+    "initialTestsPhpOptions": "-d memory_limit=-1",
+    "minMsi": 100,
+    "minCoveredMsi": 100,
+    "mutators": {
+        "@default": true,
+        // Equivalent mutants: no test on the machine that runs Infection can
+        // tell them from the original.
+        //
+        // sapi_windows_vt100_support() exists only on Windows, and Infection
+        // runs on Linux, where the right-hand side is never reached.
+        "LogicalOrSingleSubExprNegation": {
+            "ignore": [
+                "Sloop\\Terminal\\ColorSupport::of"
+            ]
+        },
+        // The early return for ASCII only saves time.
+        "ReturnRemoval": {
+            "ignore": [
+                "Sloop\\Terminal\\DisplayWidth::of"
+            ]
+        }
+    },
+    "testFramework": "phpunit"
+}

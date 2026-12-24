@@ -1,0 +1,15 @@
+# strict-rules / deprecation-rules are registered automatically by
+# phpstan/extension-installer, so no includes are written here.
+
+parameters:
+    level: max
+    # Keep the cache inside this checkout: the default is shared by every
+    # worktree and holds the absolute paths of the one that wrote it first.
+    tmpDir: build/phpstan
+    paths:
+        - src
+        - tests
+    strictRules:
+        # PHPUnit's Assert declares its methods static, so $this->assertSame()
+        # is reported as a dynamic call on a static method.
+        dynamicCallOnStaticMethod: false
