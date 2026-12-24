@@ -203,11 +203,7 @@ jobs:
       # git mode, not dir: the working tree on a runner includes vendor/ and
       # tool caches, whose contents match the generic patterns by chance.
       - name: Scan commits for secrets
-        run: |
-          set -o pipefail
-          "${RUNNER_TEMP}/gitleaks" git --no-banner --redact . 2>&1 | tee "${RUNNER_TEMP}/gitleaks.log"
-          # gitleaks reports no leaks when the git it runs fails.
-          grep -qE '[1-9][0-9]* commits scanned' "${RUNNER_TEMP}/gitleaks.log"
+        run: PATH="${RUNNER_TEMP}:${PATH}" .claude/scan-history-for-secrets.sh
 
   commit-messages:
     name: Commit Messages

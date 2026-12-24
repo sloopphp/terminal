@@ -121,7 +121,7 @@ if [ "${#shell_files[@]}" -eq 0 ]; then
     exit 1
 fi
 run_installed_gate 'shellcheck' shellcheck shellcheck "${shell_files[@]}"
-run_installed_gate 'gitleaks' gitleaks gitleaks git --no-banner --redact .
+run_installed_gate 'gitleaks' gitleaks .claude/scan-history-for-secrets.sh
 
 if [ "$with_mutation" -eq 1 ]; then
     run_gate 'Infection' vendor/bin/infection --threads=4 --no-progress --with-uncovered
