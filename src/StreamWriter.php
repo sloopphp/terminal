@@ -192,10 +192,10 @@ final class StreamWriter
         try {
             $ready = stream_select($read, $write, $except, null);
         } catch (ValueError $error) {
-            // PHP wraps what stream_cast() of the application throws.
-            $cause = $error->getPrevious() ?? $error;
-            if ($cause->getFile() !== __FILE__) {
-                throw $cause;
+            // The application threw it: PHP wraps what comes from stream_cast(), but not from a signal handler.
+            $thrown = $error->getFile() === __FILE__ ? $error->getPrevious() : $error;
+            if ($thrown !== null) {
+                throw $thrown;
             }
             // PHP cannot wait for the stream: one with a filter, or a user-defined one.
             throw self::failure('it took nothing and cannot be waited for.');

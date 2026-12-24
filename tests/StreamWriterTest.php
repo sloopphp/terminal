@@ -118,6 +118,33 @@ final class StreamWriterTest extends TestCase
         ];
     }
 
+    #[RequiresPhpExtension('pcntl')]
+    public function testLetsAnExceptionOfASignalHandlerThrough(): void
+    {
+        $reader = proc_open([PHP_BINARY, '-r', 'sleep(2);'], [0 => ['pipe', 'r']], $pipes);
+        self::assertNotFalse($reader);
+        stream_set_blocking($pipes[0], false);
+        $exception = new ValueError('from the handler', 0, new RuntimeException('the cause'));
+        pcntl_async_signals(true);
+        pcntl_signal(SIGUSR1, static function () use ($exception): void {
+            throw $exception;
+        }, false);
+        $sender = proc_open(['sh', '-c', 'sleep 0.2; kill -USR1 ' . getmypid()], [], $none);
+        self::assertNotFalse($sender);
+
+        try {
+            StreamWriter::write($pipes[0], str_repeat('x', 1_000_000));
+            self::fail('Nothing was thrown.');
+        } catch (ValueError $error) {
+            $this->assertSame($exception, $error);
+        } finally {
+            proc_close($sender);
+            pcntl_signal(SIGUSR1, SIG_DFL);
+            proc_terminate($reader);
+            proc_close($reader);
+        }
+    }
+
     public function testTellsAFullStreamFromOneThatRefuses(): void
     {
         $this->assertFalse(StreamWriter::isRefusal(0, false));
