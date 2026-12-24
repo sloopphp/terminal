@@ -6,13 +6,13 @@ namespace Sloop\Terminal\Tests\Fixtures;
 
 use RuntimeException;
 
-// A TLS connection whose other end has been closed.
-final class GoneTlsPeer
+// Both ends of a TLS connection.
+final class TlsConnection
 {
     /**
-     * @return resource
+     * @return array{resource, resource}
      */
-    public static function open()
+    public static function open(): array
     {
         $server = stream_socket_server('tcp://127.0.0.1:0', context: stream_context_create(['ssl' => ['local_cert' => self::certificate()]]));
         $client = $server === false ? false : stream_socket_client(
@@ -36,13 +36,7 @@ final class GoneTlsPeer
             throw new RuntimeException('Could not start TLS.');
         }
 
-        // Data nobody has read turns the close into a reset.
-        fwrite($client, 'a');
-        usleep(50_000);
-        fclose($peer);
-        usleep(50_000);
-
-        return $client;
+        return [$client, $peer];
     }
 
     private static function certificate(): string

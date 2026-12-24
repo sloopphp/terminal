@@ -93,10 +93,18 @@ or `Text`: turn numbers, booleans and `null` into strings first.
 A stream that does not take the output, such as a closed pipe (`command | head`) or a full disk, throws a
 `Sloop\Terminal\WriteException`.
 
-With a stream filter (`stream_filter_append()`), PHP does not tell the package everything:
+Where PHP does not report that text was lost, there is no exception. This happens with
 
-- When the stream is non-blocking and full, the part it does not take is lost without an exception.
-- An error that the filter raises goes to PHP's own error handling, not to the handler set with `set_error_handler()`.
+- a stream filter (`stream_filter_append()`), when the stream takes only a part: it is non-blocking and full, a signal
+  arrives, or its time limit passes,
+- `php://output`, when its reader has gone (by default PHP ends the script then), and
+- `compress.zlib://`, when the disk is full.
+
+A stream that is full is waited for. A limit set with `stream_set_timeout()` ends the wait of a blocking stream only.
+
+While `Output` writes or waits, an error raised by other code that runs then, such as a filter, a signal handler or
+`stream_cast()` of a user-defined stream, goes to PHP's own error handling, not to the handler set with
+`set_error_handler()`. The errors of `stream_write()` do reach that handler.
 
 ## Development
 

@@ -11,10 +11,10 @@ use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Sloop\Terminal\StreamWriter;
-use Sloop\Terminal\Tests\Fixtures\GoneTlsPeer;
 use Sloop\Terminal\Tests\Fixtures\ScriptedStream;
 use Sloop\Terminal\Tests\Fixtures\ShortWriteStream;
 use Sloop\Terminal\Tests\Fixtures\ShutSocket;
+use Sloop\Terminal\Tests\Fixtures\TlsConnection;
 use Sloop\Terminal\WriteException;
 
 final class StreamWriterTest extends TestCase
@@ -39,14 +39,6 @@ final class StreamWriterTest extends TestCase
         StreamWriter::write(self::open('short://3'), 'abcdefgh');
 
         $this->assertSame('abcdefgh', ShortWriteStream::$written);
-    }
-
-    public function testFailsInsteadOfWaitingForAStreamThatCannotBeWaitedFor(): void
-    {
-        $this->expectException(WriteException::class);
-        $this->expectExceptionMessageIs('Could not write to the output: it took nothing and cannot be waited for.');
-
-        StreamWriter::write(self::open('short://0'), 'a');
     }
 
     #[RequiresOperatingSystemFamily('Linux')]
@@ -131,6 +123,12 @@ final class StreamWriterTest extends TestCase
         $this->assertTrue(StreamWriter::isRefusal(0, true));
     }
 
+    public function testGivesAReasonOnlyWhenTheLimitHasPassed(): void
+    {
+        $this->assertSame('the time limit of the stream has passed.', StreamWriter::reasonOfLimit(true));
+        $this->assertNull(StreamWriter::reasonOfLimit(false));
+    }
+
     public function testTellsAnInterruptedWaitFromAFailure(): void
     {
         $this->assertTrue(StreamWriter::isReady(1, null));
@@ -163,21 +161,6 @@ final class StreamWriterTest extends TestCase
         }
     }
 
-    #[RequiresOperatingSystemFamily('Linux')]
-    #[RequiresPhpExtension('openssl')]
-    #[DataProvider('blockingModes')]
-    public function testFailsWhenTheOtherEndOfATlsConnectionIsGone(bool $blocking): void
-    {
-        // fwrite() returns 0 here, not false.
-        $stream = GoneTlsPeer::open();
-        stream_set_blocking($stream, $blocking);
-
-        $this->expectException(WriteException::class);
-        $this->expectExceptionMessageMatches('/^Could not write to the output: fwrite\(\): SSL operation failed/');
-
-        StreamWriter::write($stream, 'abc');
-    }
-
     /**
      * @return array<string, array{bool}>
      */
@@ -187,17 +170,40 @@ final class StreamWriterTest extends TestCase
     }
 
     #[RequiresOperatingSystemFamily('Linux')]
-    public function testKeepsToTheTimeLimitOfTheStream(): void
+    public function testWritesAfterAReadHasPassedTheTimeLimit(): void
     {
-        // Nobody reads from the other end.
+        $process = proc_open(
+            [PHP_BINARY, '-r', 'usleep(300000); echo strlen(stream_get_contents(STDIN));'],
+            [0 => ['socket', 'r'], 1 => ['pipe', 'w']],
+            $pipes,
+        );
+        self::assertNotFalse($process);
+        stream_set_timeout($pipes[0], 0, 10_000);
+        fread($pipes[0], 1);
+        self::assertTrue(stream_get_meta_data($pipes[0])['timed_out']);
+        stream_set_blocking($pipes[0], false);
+
+        StreamWriter::write($pipes[0], str_repeat('x', 1_000_000));
+        fclose($pipes[0]);
+
+        $this->assertSame('1000000', stream_get_contents($pipes[1]));
+        proc_close($process);
+    }
+
+    #[RequiresOperatingSystemFamily('Linux')]
+    public function testKeepsTheReasonOfAFailureAfterAReadHasPassedTheTimeLimit(): void
+    {
         $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
         self::assertNotFalse($pair);
-        stream_set_timeout($pair[0], 0, 100_000);
+        stream_set_timeout($pair[0], 0, 10_000);
+        fread($pair[0], 1);
+        self::assertTrue(stream_get_meta_data($pair[0])['timed_out']);
+        stream_socket_shutdown($pair[0], STREAM_SHUT_WR);
 
         $this->expectException(WriteException::class);
-        $this->expectExceptionMessageMatches('/^Could not write to the output: fwrite\(\): Send of \d+ bytes failed with errno=11 /');
+        $this->expectExceptionMessageMatches('/^Could not write to the output: fwrite\(\): Send of 3 bytes failed/');
 
-        StreamWriter::write($pair[0], str_repeat('x', 1_000_000));
+        StreamWriter::write($pair[0], 'abc');
     }
 
     public function testKeepsTheReasonWhenTheStreamCannotBeWaitedFor(): void
@@ -333,6 +339,68 @@ final class StreamWriterTest extends TestCase
         restore_error_handler();
 
         $this->assertSame($handler, $current);
+    }
+
+    // The tests below never end when the loop of write() is broken. They come last, so that another one fails first.
+
+    public function testFailsInsteadOfWaitingForAStreamThatCannotBeWaitedFor(): void
+    {
+        $this->expectException(WriteException::class);
+        $this->expectExceptionMessageIs('Could not write to the output: it took nothing and cannot be waited for.');
+
+        StreamWriter::write(self::open('short://0'), 'a');
+    }
+
+    #[RequiresOperatingSystemFamily('Linux')]
+    #[RequiresPhpExtension('openssl')]
+    #[DataProvider('blockingModes')]
+    public function testFailsWhenTheOtherEndOfATlsConnectionIsGone(bool $blocking): void
+    {
+        // fwrite() returns 0 here, not false. Data nobody has read turns the close into a reset.
+        [$stream, $peer] = TlsConnection::open();
+        fwrite($stream, 'a');
+        usleep(50_000);
+        fclose($peer);
+        usleep(50_000);
+        stream_set_blocking($stream, $blocking);
+
+        $this->expectException(WriteException::class);
+        $this->expectExceptionMessageMatches('/^Could not write to the output: fwrite\(\): SSL operation failed/');
+
+        StreamWriter::write($stream, 'abc');
+    }
+
+    #[RequiresOperatingSystemFamily('Linux')]
+    public function testKeepsToTheTimeLimitOfTheStream(): void
+    {
+        // Nobody reads from the other end.
+        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        self::assertNotFalse($pair);
+        stream_set_timeout($pair[0], 0, 100_000);
+
+        $this->expectException(WriteException::class);
+        $this->expectExceptionMessageMatches('/^Could not write to the output: fwrite\(\): Send of \d+ bytes failed with errno=11 /');
+
+        StreamWriter::write($pair[0], str_repeat('x', 1_000_000));
+    }
+
+    #[RequiresOperatingSystemFamily('Linux')]
+    #[RequiresPhpExtension('openssl')]
+    public function testKeepsToTheTimeLimitOfATlsConnection(): void
+    {
+        // Nobody reads from the other end, and fwrite() returns false without an error.
+        [$stream, $peer] = TlsConnection::open();
+        stream_set_blocking($stream, true);
+        stream_set_timeout($stream, 0, 100_000);
+
+        try {
+            StreamWriter::write($stream, str_repeat('x', 10_000_000));
+            self::fail('The write did not fail.');
+        } catch (WriteException $exception) {
+            $this->assertSame('Could not write to the output: the time limit of the stream has passed.', $exception->getMessage());
+        } finally {
+            fclose($peer);
+        }
     }
 
     /**

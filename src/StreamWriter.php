@@ -26,7 +26,7 @@ final class StreamWriter
     private const int PIECE = 65_536;
 
     /**
-     * Message of the last error raised while writing or waiting, or null without one.
+     * Why the last write or wait failed, or null if it did not or PHP did not say.
      *
      * @var string|null
      */
@@ -63,7 +63,7 @@ final class StreamWriter
      * wait for the stream: one with a filter, or a user-defined one without stream_cast().
      *
      * With a filter, PHP reports the bytes the filter took, not those the stream took,
-     * so what a full non-blocking stream refuses is lost without an exception.
+     * so the rest is lost without an exception when the stream takes only a part.
      *
      * @param  resource       $stream Stream to write to
      * @param  string         $bytes  Bytes to write
@@ -137,6 +137,17 @@ final class StreamWriter
     }
 
     /**
+     * Give the reason that PHP leaves out: for TLS, it raises no error when the time limit passes.
+     *
+     * @param  bool        $timedOut Whether PHP says that the limit has passed
+     * @return string|null Reason, or null if the limit has not passed
+     */
+    public static function reasonOfLimit(bool $timedOut): ?string
+    {
+        return $timedOut ? 'the time limit of the stream has passed.' : null;
+    }
+
+    /**
      * Write once.
      *
      * @param  resource  $stream Stream to write to
@@ -146,14 +157,19 @@ final class StreamWriter
     private function tryToWrite($stream, string $bytes): int|false
     {
         $this->reason = null;
-        // The errors of a user-defined stream belong to the application, so they go where they always go.
+        // What stream_write() raises belongs to the application, so it goes where it always goes.
         if ($this->userDefined) {
             return fwrite($stream, $bytes);
         }
 
         set_error_handler($this->keepReason(...));
         try {
-            return fwrite($stream, $bytes);
+            $written = fwrite($stream, $bytes);
+            if ($written === false) {
+                $this->reason ??= self::reasonOfLimit(stream_get_meta_data($stream)['timed_out']);
+            }
+
+            return $written;
         } finally {
             restore_error_handler();
         }
