@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Sloop\Terminal\Tests\Fixtures;
 
+use Throwable;
+
 // A stream that can be waited for and answers each write with the next result.
 final class ScriptedStream
 {
@@ -11,6 +13,8 @@ final class ScriptedStream
     public static array $results = [];
 
     public static string $error = '';
+
+    public static ?Throwable $exception = null;
 
     /** @var resource|null */
     public $context;
@@ -30,6 +34,9 @@ final class ScriptedStream
      */
     public function stream_cast()
     {
+        if (self::$exception !== null) {
+            throw self::$exception;
+        }
         if (self::$error !== '') {
             trigger_error(self::$error);
         }

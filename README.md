@@ -100,11 +100,13 @@ Where PHP does not report that text was lost, there is no exception. This happen
 - `php://output`, when its reader has gone (by default PHP ends the script then), and
 - `compress.zlib://`, when the disk is full.
 
-A stream that is full is waited for. A limit set with `stream_set_timeout()` ends the wait of a blocking stream only.
+A stream that is full is waited for. A limit set with `stream_set_timeout()` ends the wait of a blocking stream only. On
+a socket without TLS, PHP starts the limit again at every signal, so signals that keep coming hold it off.
 
-While `Output` writes or waits, an error raised by other code that runs then, such as a filter, a signal handler or
-`stream_cast()` of a user-defined stream, goes to PHP's own error handling, not to the handler set with
-`set_error_handler()`. The errors of `stream_write()` do reach that handler.
+While `Output` writes or waits, an error raised by other PHP code that runs then, such as a user-defined filter, a signal
+handler or `stream_cast()` of a user-defined stream, goes to PHP's own error handling, not to the handler set with
+`set_error_handler()`. The errors of `stream_write()` do reach that handler. A warning of a filter that PHP provides, such
+as `convert.iconv.*`, throws a `WriteException`.
 
 ## Development
 

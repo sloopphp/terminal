@@ -139,12 +139,12 @@ final class StreamWriter
     /**
      * Give the reason that PHP leaves out: for TLS, it raises no error when the time limit passes.
      *
-     * @param  bool        $timedOut Whether PHP says that the limit has passed
-     * @return string|null Reason, or null if the limit has not passed
+     * @param  array<string, mixed> $metaData What stream_get_meta_data() returned. For php://temp, it has no 'timed_out'
+     * @return string|null          Reason, or null if the limit has not passed
      */
-    public static function reasonOfLimit(bool $timedOut): ?string
+    public static function reasonOfLimit(array $metaData): ?string
     {
-        return $timedOut ? 'the time limit of the stream has passed.' : null;
+        return ($metaData['timed_out'] ?? false) === true ? 'the time limit of the stream has passed.' : null;
     }
 
     /**
@@ -166,7 +166,7 @@ final class StreamWriter
         try {
             $written = fwrite($stream, $bytes);
             if ($written === false) {
-                $this->reason ??= self::reasonOfLimit(stream_get_meta_data($stream)['timed_out']);
+                $this->reason ??= self::reasonOfLimit(stream_get_meta_data($stream));
             }
 
             return $written;
@@ -191,7 +191,12 @@ final class StreamWriter
         set_error_handler($this->keepReason(...));
         try {
             $ready = stream_select($read, $write, $except, null);
-        } catch (ValueError) {
+        } catch (ValueError $error) {
+            // PHP wraps what stream_cast() of the application throws.
+            $cause = $error->getPrevious() ?? $error;
+            if ($cause->getFile() !== __FILE__) {
+                throw $cause;
+            }
             // PHP cannot wait for the stream: one with a filter, or a user-defined one.
             throw self::failure('it took nothing and cannot be waited for.');
         } finally {
@@ -207,7 +212,7 @@ final class StreamWriter
      * @param  int    $level   Level of the error
      * @param  string $message Message of the error
      * @param  string $file    File the error was raised in
-     * @return bool   False for an error of other code, such as a filter, which PHP then reports as if no handler were set
+     * @return bool   False for an error of other PHP code, such as a user-defined filter, which PHP then reports as if no handler were set
      */
     private function keepReason(int $level, string $message, string $file): bool
     {

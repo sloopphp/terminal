@@ -16,6 +16,7 @@ use Sloop\Terminal\Tests\Fixtures\ShortWriteStream;
 use Sloop\Terminal\Tests\Fixtures\ShutSocket;
 use Sloop\Terminal\Tests\Fixtures\TlsConnection;
 use Sloop\Terminal\WriteException;
+use ValueError;
 
 final class StreamWriterTest extends TestCase
 {
@@ -25,6 +26,7 @@ final class StreamWriterTest extends TestCase
         stream_wrapper_register('short', ShortWriteStream::class);
         ShortWriteStream::$written = '';
         ScriptedStream::$error     = '';
+        ScriptedStream::$exception = null;
         ShortWriteStream::$copy    = null;
     }
 
@@ -125,8 +127,20 @@ final class StreamWriterTest extends TestCase
 
     public function testGivesAReasonOnlyWhenTheLimitHasPassed(): void
     {
-        $this->assertSame('the time limit of the stream has passed.', StreamWriter::reasonOfLimit(true));
-        $this->assertNull(StreamWriter::reasonOfLimit(false));
+        $this->assertSame('the time limit of the stream has passed.', StreamWriter::reasonOfLimit(['timed_out' => true]));
+        $this->assertNull(StreamWriter::reasonOfLimit(['timed_out' => false]));
+        $this->assertNull(StreamWriter::reasonOfLimit([]));
+    }
+
+    public function testLetsAnExceptionOfTheCodeOfTheStreamThrough(): void
+    {
+        $exception                 = new ValueError('from the stream');
+        ScriptedStream::$results   = [0, 3];
+        ScriptedStream::$exception = $exception;
+
+        $this->expectExceptionObject($exception);
+
+        StreamWriter::write(self::open('scripted://'), 'abc');
     }
 
     public function testTellsAnInterruptedWaitFromAFailure(): void
