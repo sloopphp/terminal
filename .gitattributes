@@ -8,6 +8,7 @@
 /.php-cs-fixer.dist.php export-ignore
 /CLAUDE.md              export-ignore
 /_typos.toml            export-ignore
+/composer-dependency-analyser.php export-ignore
 /infection.json5        export-ignore
 /phpcs.xml              export-ignore
 /phpstan.neon           export-ignore
