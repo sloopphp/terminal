@@ -103,10 +103,8 @@ Where PHP does not report that text was lost, there is no exception. This happen
 On PHP 8.6, the context of a stream can set `error_mode`:
 
 - With `StreamErrorMode::Exception`, a socket throws PHP's own `StreamException` instead of a `WriteException`.
-- With `StreamErrorMode::Silent`, PHP does not report that a TLS connection is gone. Writing to it does not end, or, when
-  the stream has a filter, the text is lost without an exception.
-- With either, when a file or a pipe has a filter and takes only a part of the text, because the disk is full or the reader
-  has gone, the rest can be lost without an exception.
+- With `StreamErrorMode::Silent`, PHP does not report that a TLS connection is gone, and writing to it may never end.
+- With either, a stream with a filter can lose text without an exception when a write fails.
 
 A stream that is full is waited for. A limit set with `stream_set_timeout()` ends the wait of a blocking stream only. On
 a socket without TLS, PHP starts the limit again at every signal, so signals that keep coming hold it off.
