@@ -17,6 +17,17 @@ use TypeError;
 
 final class OutputTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        // Ends a mutant that writes without end before the time limit of Infection does.
+        set_time_limit(5);
+    }
+
+    protected function tearDown(): void
+    {
+        set_time_limit(0);
+    }
+
     public function testLineWritesThePartsAndEndsTheLine(): void
     {
         $this->assertSame("Created: a.php\n", self::written(false, static function (Output $output): void {
@@ -196,6 +207,8 @@ final class OutputTest extends TestCase
         $client = stream_socket_client('tcp://' . stream_socket_get_name($server, false), flags: STREAM_CLIENT_CONNECT | STREAM_CLIENT_PERSISTENT);
         self::assertNotFalse($client);
         $this->assertSame('persistent stream', get_resource_type($client));
+        // set_time_limit() does not count the time the writer waits.
+        stream_set_timeout($client, 2);
 
         new Output($client)->line('a');
         $connection = stream_socket_accept($server);
@@ -206,7 +219,7 @@ final class OutputTest extends TestCase
 
     public function testTableDoesNotHoldThePaddingOfAllRows(): void
     {
-        $stream = fopen('php://temp/maxmemory:0', 'w+');
+        $stream = fopen(PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null', 'w');
         self::assertNotFalse($stream);
         $rows = array_fill(0, 2_000, ['a', 'b']);
         memory_reset_peak_usage();

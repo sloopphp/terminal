@@ -22,6 +22,8 @@ final class StreamWriterTest extends TestCase
 {
     protected function setUp(): void
     {
+        // Ends a mutant that writes without end before the time limit of Infection does.
+        set_time_limit(5);
         stream_wrapper_register('scripted', ScriptedStream::class);
         stream_wrapper_register('short', ShortWriteStream::class);
         ShortWriteStream::$written = '';
@@ -32,6 +34,7 @@ final class StreamWriterTest extends TestCase
 
     protected function tearDown(): void
     {
+        set_time_limit(0);
         stream_wrapper_unregister('scripted');
         stream_wrapper_unregister('short');
     }
@@ -47,8 +50,9 @@ final class StreamWriterTest extends TestCase
     public function testWaitsForANonBlockingStreamThatIsFull(): void
     {
         // The reader starts late, so the writer fills the pipe and has to wait for it.
+        // It stops after one byte too many, or a writer that repeats itself would never end.
         $process = proc_open(
-            [PHP_BINARY, '-r', 'usleep(200000); echo strlen(stream_get_contents(STDIN));'],
+            [PHP_BINARY, '-r', 'usleep(200000); echo strlen(stream_get_contents(STDIN, 1_000_001));'],
             [0 => ['pipe', 'r'], 1 => ['pipe', 'w']],
             $pipes,
         );
@@ -76,7 +80,7 @@ final class StreamWriterTest extends TestCase
         // Without a limit, PHP leaves the waiting to the system call, which the signal ends.
         $timeout = ini_set('default_socket_timeout', '-1');
         $reader  = proc_open(
-            [PHP_BINARY, '-r', 'sleep(1); echo strlen(stream_get_contents(STDIN));'],
+            [PHP_BINARY, '-r', 'sleep(1); echo strlen(stream_get_contents(STDIN, 1_000_001));'],
             [0 => [$kind, 'r'], 1 => ['pipe', 'w']],
             $pipes,
         );
@@ -214,7 +218,7 @@ final class StreamWriterTest extends TestCase
     public function testWritesAfterAReadHasPassedTheTimeLimit(): void
     {
         $process = proc_open(
-            [PHP_BINARY, '-r', 'usleep(300000); echo strlen(stream_get_contents(STDIN));'],
+            [PHP_BINARY, '-r', 'usleep(300000); echo strlen(stream_get_contents(STDIN, 1_000_001));'],
             [0 => ['socket', 'r'], 1 => ['pipe', 'w']],
             $pipes,
         );
@@ -294,7 +298,7 @@ final class StreamWriterTest extends TestCase
 
         $this->assertSame('abc', ShortWriteStream::$written);
         $this->assertSame(
-            [[E_NOTICE, true, 'ShortWriteStream.php', true]],
+            [[PHP_VERSION_ID >= 80600 ? E_WARNING : E_NOTICE, true, 'ShortWriteStream.php', true]],
             $errors->getArrayCopy(),
         );
         // PHP did not deal with it a second time.
