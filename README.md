@@ -100,6 +100,13 @@ Where PHP does not report that text was lost, there is no exception. This happen
 - `php://output`, when its reader has gone (by default PHP ends the script then), and
 - `compress.zlib://`, when the disk is full.
 
+On PHP 8.6, the context of a stream can set `error_mode`:
+
+- With `StreamErrorMode::Exception`, a socket throws PHP's own `StreamException` instead of a `WriteException`.
+- With `StreamErrorMode::Silent`, PHP does not report that a TLS connection is gone, and writing to it does not end.
+- With either, PHP does not report that a disk is full when the file has a filter and takes a part of the text, so the rest
+  is lost without an exception.
+
 A stream that is full is waited for. A limit set with `stream_set_timeout()` ends the wait of a blocking stream only. On
 a socket without TLS, PHP starts the limit again at every signal, so signals that keep coming hold it off.
 
